@@ -34,13 +34,13 @@ landmark <- function(dat, origin) {
     dplyr::mutate(time = time - origin)
 }
 
-entropy_weights <- function(dat, adjusters, sampling) {
+entropy_weights <- function(dat, adjusters, sampling, estimand = "ATT") {
   WeightIt::weightit(stats::reformulate(adjusters, "treat"), data = dat,
-                     method = "ebal", estimand = "ATT", s.weights = sampling)
+                     method = "ebal", estimand = estimand, s.weights = sampling)
 }
 
-balanced_weights <- function(dat, adjusters, sampling) {
-  entropy_weights(dat, adjusters, sampling)$weights * sampling
+balanced_weights <- function(dat, adjusters, sampling, estimand = "ATT") {
+  entropy_weights(dat, adjusters, sampling, estimand)$weights * sampling
 }
 
 # Stratum 1 is control and stratum 2 is treated; a single arm stops the fit.
@@ -49,6 +49,14 @@ arm_curves <- function(dat, weights) {
                            data = dat, weights = weights)
   stopifnot(identical(names(fit$strata), c("treat=0", "treat=1")))
   fit
+}
+
+# Kaplan-Meier risk at one horizon for every level of a factor exposure.
+band_risk <- function(dat, weights, months) {
+  fit <- survival::survfit(survival::Surv(time, event) ~ treat,
+                           data = dat, weights = weights)
+  stopifnot(identical(names(fit$strata), paste0("treat=", levels(dat$treat))))
+  1 - summary(fit, times = months, extend = TRUE)$surv
 }
 
 risk_rows <- function(months, trt, ctrl) {

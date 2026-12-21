@@ -4,6 +4,16 @@
 
 guideline_min <- 150
 
+# Weekly minutes in four bands, with the guideline and twice the guideline as
+# the upper cut points.
+activity_band <- function(minutes) {
+  factor(dplyr::case_when(minutes == 0 ~ "0",
+                          minutes < guideline_min ~ "1-149",
+                          minutes < 2 * guideline_min ~ "150-299",
+                          minutes >= 2 * guideline_min ~ "300+"),
+         levels = c("0", "1-149", "150-299", "300+"))
+}
+
 na_high <- function(x, cap) {
   dplyr::if_else(as.numeric(x) >= cap, NA_real_, as.numeric(x))
 }

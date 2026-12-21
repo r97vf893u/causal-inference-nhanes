@@ -18,6 +18,26 @@ test_that("the estimator recovers the closed-form ATT risk difference", {
   expect_lt(abs(est - truth), 0.02)
 })
 
+test_that("band_stat recovers the closed-form ATE risk difference of each band", {
+  set.seed(8)
+  n  <- 20000
+  x  <- stats::rbinom(n, 1, 0.5)
+  tr <- sapply(stats::plogis(0.8 * x - 0.4), function(p) {
+    sample(0:3, 1, prob = c(1 - p, p * c(0.4, 0.35, 0.25)))
+  })
+  log_hr <- c(0, -0.2, -0.5, -0.7)
+  h  <- 0.004 * exp(log_hr[tr + 1] + log(1.6) * x)
+  t_true <- stats::rexp(n, h)
+  dat <- tibble::tibble(treat = factor(tr, 0:3), time = pmin(t_true, 120),
+                        event = as.integer(t_true <= 120), x = x)
+  risk  <- function(k, x_) 1 - exp(-0.004 * exp(log_hr[k + 1] + log(1.6) * x_) * 60)
+  truth <- sapply(1:3, function(k) mean(c(risk(k, 1) - risk(0, 1),
+                                          risk(k, 0) - risk(0, 0))))
+  est <- band_stat("x", 60)(dat, rep(1, n))
+  expect_named(est, c("1", "2", "3"))
+  expect_lt(max(abs(est - truth)), 0.02)
+})
+
 test_that("risk_ratio returns missing when either arm risk is zero", {
   risks <- tibble::tibble(risk_treated = c(0.2, 0.2, 0),
                           risk_control = c(0.1, 0, 0.1))

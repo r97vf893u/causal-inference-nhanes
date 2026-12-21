@@ -1,6 +1,13 @@
 # Fixtures for the recoding paths, where a quiet error would pass unnoticed
 # downstream. Every sentinel named in a comment appears in its fixture.
 
+test_that("activity_band places the guideline cut points", {
+  out <- activity_band(c(0, 0.5, 149, 150, 299, 300, NA))
+  expect_equal(as.character(out),
+               c("0", "1-149", "1-149", "150-299", "150-299", "300+", NA))
+  expect_equal(levels(out), c("0", "1-149", "150-299", "300+"))
+})
+
 test_that("na_high sends sentinel codes to missing and keeps real values", {
   expect_equal(na_high(c(3, 77, 99, 0), 77), c(3, NA, NA, 0))
   expect_equal(na_high(c(30, 7777, 9999), 7777), c(30, NA, NA))

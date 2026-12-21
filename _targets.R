@@ -48,6 +48,7 @@ list(
              arm(droplevels(dplyr::filter(frame, cycle %in% accident_cycles)),
                  met_guideline, adj_activity,
                  cause_event(died, ucod, accident_code))),
+  tar_target(dat_band, arm(frame, activity_band(active_min), adj_activity)),
 
   tar_target(fit_activity,
              entropy_weights(dat_activity, adj_activity,
@@ -88,6 +89,10 @@ list(
   tar_target(negative, negative_table(dat_accident, reps, adj_activity,
                                       months_5yr)),
   tar_target(evalue, evalue_table(act_est)),
+  tar_target(bands, band_table(dat_band, reps, adj_activity, months_5yr)),
+  tar_target(fig_bands,
+             band_figure(bands, file.path("figures", "dose_response.png")),
+             format = "file"),
 
   tar_target(flow, cohort_flow(frame)),
   tar_target(cohort, study_cohort(frame)),
@@ -115,6 +120,8 @@ list(
              format = "file"),
   tar_target(negative_csv, table_file(negative,
                                       file.path("tables", "negative_control.csv")),
+             format = "file"),
+  tar_target(bands_csv, table_file(bands, file.path("tables", "dose_response.csv")),
              format = "file"),
   tar_target(evalue_csv, table_file(evalue, file.path("tables", "evalue.csv")),
              format = "file"),
