@@ -29,6 +29,7 @@ knit_hooks$set(inline = function(x) {
 effects     <- tar_read(effects)
 negative    <- tar_read(negative)
 evalue      <- tar_read(evalue)
+bands       <- tar_read(bands)
 diagnostics <- tar_read(diagnostics)
 scores      <- tar_read(scores)
 tuning      <- tar_read(tuning)
@@ -37,7 +38,7 @@ miss        <- tar_read(missing_tbl)
 parity      <- tar_read(parity)
 table_one   <- tar_read(table_one)
 cohort      <- tar_read(cohort)
-tar_load(c(fig_dag, fig_balance, fig_overlap, fig_minutes,
+tar_load(c(fig_dag, fig_balance, fig_overlap, fig_minutes, fig_bands,
            fig_calibration, fig_importance, fig_roc))
 
 row_of  <- function(label, m = 60) filter(effects, analysis == label, months == m)
@@ -61,29 +62,29 @@ income_pct <- round(100 * miss$fraction_missing[miss$variable == "income_ratio"]
 
 ## The question
 
-This report examines whether adults who meet the aerobic activity guideline have a lower death rate than adults who fall short of it. It uses six cycles of the National Health and Nutrition Examination Survey from 2007 through 2018, linked to death records through the end of 2019.
+This report examines whether adults who meet the aerobic activity guideline have a lower death rate than adults who do not. It uses six cycles of the National Health and Nutrition Examination Survey from 2007 through 2018, which are linked to death records through the end of 2019.
 
-The work divides into two acts that answer two distinct questions. The first act only predicts who dies, asking how well baseline traits forecast death within five years. The second act asks whether the activity itself lowers the risk, which requires separating the effect of activity from the many ways active and inactive adults already differ at baseline.
+The work divides into two acts that answer two distinct questions. The first act only predicts who dies, asking how well baseline traits forecast death within five years. The second act asks whether the activity itself lowers the risk, which requires separating the effect of activity from the many ways active and inactive adults already differ when they enter the study.
 
-The estimand is fixed in `protocol.md`, which was written after an earlier version of the study had produced estimates from the same data. It is the population average treatment effect on the treated at five years, defined for noninstitutionalized United States adults age 40 and older through the pooled examination weights. Every causal analysis below is that specification or a named departure from it, and every interval comes from the same replicate construction, which keeps the numbers comparable.
+The estimand is the population average treatment effect on the treated at five years, defined for noninstitutionalized United States adults age 40 and older through the pooled examination weights. Every causal analysis below estimates this quantity or a stated variation of it, and all intervals are calculated the same way, which keeps the results comparable.
 
 ## Data and cohort
 
-The study cohort comprises adults age 40 and older who were eligible for mortality follow-up and had a known activity level, totaling `r study_n` people. The table below shows how the full sample narrows to that group. Both acts start from this cohort. The first act imputes missing predictors, and the second act keeps complete cases on its adjustment set, which leaves `r sum(diagnostics$n)` people for the effect estimate.
+The study cohort comprises adults age 40 and older who were eligible for mortality follow-up and had a known activity level, totaling `r study_n` people. The table below shows how the full sample narrows to that group, and both acts start from this cohort. The first act imputes missing predictors, and the second act keeps complete cases on its adjustment set, which leaves `r sum(diagnostics$n)` people for the effect estimate.
 
 ```{r}
 kable(flow, col.names = c("Step", "Participants"))
 ```
 
-Some individuals finish the household interview and skip the physical examination, which leaves their examination date and follow-up time missing. They exit at the examination follow-up step, which keeps the reported cohort aligned with the one the models run on.
+Some participants complete the household interview but do not attend the physical examination, and their examination date and follow-up time are missing. They are removed at the examination follow-up step, which keeps the reported cohort consistent with the cohort used in the models.
 
-Missing data is concentrated in one field. Family income relative to the poverty line is missing for `r income_pct` percent of the cohort, and every other field is missing for far fewer people. Complete-case deletion of income remains an open item.
+Missing data is concentrated in one field. Family income relative to the poverty line is missing for `r income_pct` percent of the cohort, and every other field is missing for far fewer people. The complete-case deletion of income remains open.
 
 ```{r}
 kable(head(miss, 6), col.names = c("Variable", "Fraction missing"), digits = 3)
 ```
 
-Table 1 is survey weighted over the study cohort, which describes the same national population the effect estimate refers to. The active group is younger, better educated, higher earning, less likely to smoke, and lighter, and its crude mortality over the whole follow-up is far lower. Closing those gaps is the job of the second act.
+Table 1 is survey weighted over the study cohort, which describes the same national population the effect estimate refers to. Compared with inactive adults, active adults are younger, more educated, and have higher incomes, and they are less likely to smoke and have a lower body mass index. Their unadjusted mortality over the full follow-up is also much lower. Closing those gaps is the objective of the second act.
 
 ```{r}
 cat(table_one, sep = "\n")
@@ -94,7 +95,7 @@ cat(table_one, sep = "\n")
 include_graphics(fig_minutes)
 ```
 
-The distribution matters for how the contrast should be read. `r zero_pct` percent of the cohort reports zero leisure-time aerobic minutes, and this point mass at zero dominates the inactive arm. The comparison is therefore closer to some activity against zero activity than to more against less, which is one reason a dose-response specification across ordered categories would be more informative than the binary split used here.
+The distribution matters for how the contrast should be read. In the cohort, `r zero_pct` percent of participants report zero leisure-time aerobic minutes, and they make up most of the inactive arm. The comparison is therefore mostly between adults who meet the guideline and adults who report no activity, and it says little about the levels in between. The dose-response section below examines those levels in finer bands.
 
 The cohort builds twice, once in R and once in a DuckDB database from a set of SQL files. A pipeline check compares four counts from the two paths and stops the run on any divergence.
 
@@ -104,11 +105,11 @@ kable(parity, col.names = c("Check", "SQL", "R"))
 
 ## Act 1, prediction
 
-A random survival forest predicts time to death from baseline traits, including body mass index. It uses each individual's actual follow-up in place of a fixed five-year label, which lets participants with shorter follow-up contribute. The data split into training, validation, and test partitions stratified on the event indicator. The node size is tuned on the validation partition, and the same scoring function used for tuning produces the final test numbers.
+The first act uses a random survival forest, a model that combines many decision trees to estimate each person's risk of death over time. Its predictors are age, sex, race, education, family income, smoking, prior disease, and body mass index. Activity is excluded from these predictors because its effect is examined in the second act. The survival model uses each individual's actual follow-up in place of a fixed five-year label, which lets participants with shorter follow-up contribute. The data split into training, validation, and test partitions stratified on the event indicator. The node size is tuned on the validation partition, and the same scoring function used for tuning produces the final test numbers.
 
-Discrimination at five years is `r score_of("auroc_full")` by the time-dependent area under the receiver operating characteristic curve (AUROC), with an out-of-bag concordance of `r score_of("c_index_oob")`. A single predictor such as age already discriminates well, which makes an age-only forest the meaningful reference. Scored through the same function, it reaches `r score_of("auroc_age_only")`, and the gap between the two is what the remaining predictors add.
+Discrimination at five years is `r score_of("auroc_full")` by the time-dependent area under the receiver operating characteristic curve (AUROC), with an out-of-bag concordance of `r score_of("c_index_oob")`. Age by itself predicts death well, which makes a survival model of the same type with age as its only predictor the natural point of comparison. That model reaches `r score_of("auroc_age_only")` when it is scored the same way, and the gap from the full model quantifies the contribution of the remaining predictors.
 
-Validation discrimination rises to a peak at a minimum node size of `r tuning$min_node_size[tuning$chosen]` and falls on both sides of it, which places the chosen value inside the searched grid.
+The validation performance rises to a peak at a minimum node size of `r tuning$min_node_size[tuning$chosen]` and falls on both sides of it, which places the chosen value inside the searched grid.
 
 ```{r}
 kable(transmute(tuning, min_node_size,
@@ -116,7 +117,7 @@ kable(transmute(tuning, min_node_size,
       col.names = c("Minimum node size", "Validation AUROC", "Chosen"))
 ```
 
-The differences across the grid are small, and the validation partition holds about 15 percent of the cohort. The chosen node size is large relative to the training set, which yields shallow trees. Read alongside the importance plot below, where age outweighs every other predictor combined, the result suggests that five-year mortality here is close to a smooth function of age.
+The differences across the grid are small, and the validation partition holds about 15 percent of the cohort. The selected minimum node size is large relative to the training set, which limits how far each tree can divide the data and keeps the trees shallow. Together with the importance plot below, in which age outweighs all other predictors combined, this result suggests that five-year mortality in this cohort depends largely on age and changes gradually with it.
 
 ```{r}
 #| fig-cap: "Time-dependent ROC at five years on the test partition."
@@ -128,25 +129,25 @@ include_graphics(fig_roc)
 include_graphics(fig_calibration)
 ```
 
-Predicted and observed risk track each other across most of the range. The upper deciles sit above the diagonal, most clearly the highest, which means the forest understates risk for the participants most likely to die.
+Predicted and observed risk agree closely across most of the range. In the upper deciles, however, observed risk exceeds predicted risk, most clearly in the highest decile, which indicates that the model underestimates risk for the participants most likely to die.
 
 ```{r}
 #| fig-cap: "Permutation importance by predictor, summed over each predictor's dummy columns."
 include_graphics(fig_importance)
 ```
 
-This act is silent on cause. A model can forecast death well by leaning on age, and age is beyond a person's control. Strong prediction and a real treatment effect are different claims, and telling them apart is the job of the second act.
+This act is silent on cause. A model can predict death accurately by relying on age, a factor beyond individual control. An accurate prediction and a causal treatment effect are therefore distinct claims, and the second act addresses the distinction between them.
 
 ## Act 2, the causal effect
 
-The adjustment set derives from the causal diagram below under the canonical criterion, which excludes descendants of the exposure by construction. Body mass index is modeled as a mediator on the path from activity to death, which keeps it out of the primary adjustment. Survey cycle is a node with edges to both exposure and outcome, which brings calendar time into the adjustment.
+The adjustment set comes from the causal diagram below, using the canonical adjustment criterion, which excludes every variable affected by the exposure. Body mass index is modeled as a mediator on the path from activity to death and is therefore left out of the primary adjustment. The survey cycle influences both activity and mortality, and including it accounts for changes over calendar time.
 
 ```{r}
-#| fig-cap: "The causal diagram. Both adjustment sets derive from it programmatically."
+#| fig-cap: "The causal diagram. Both adjustment sets come from it programmatically."
 include_graphics(fig_dag)
 ```
 
-Entropy balancing reweights the inactive arm to the active arm on the derived adjustment set, with the pooled examination weight supplied as a sampling weight, which makes the estimate refer to the national population. The risk difference is read from the balanced survival curves at five years. The interval comes from Rao-Wu-Yue-Beaumont rescaled bootstrap replicate weights that resample primary sampling units within strata, and the balancing model refits inside every replicate.
+Entropy balancing reweights the inactive arm to the active arm on this adjustment set, with the pooled examination weight supplied as a sampling weight, which makes the estimate refer to the national population. The risk difference is read from the balanced survival curves at five years. The interval comes from Rao-Wu-Yue-Beaumont rescaled bootstrap replicate weights that resample primary sampling units within strata, and the balancing model refits inside every replicate.
 
 The primary estimate is a five-year risk difference of `r primary$estimate`, with a 95 percent confidence interval from `r primary$ci_low` to `r primary$ci_high`. A negative value means lower mortality in the active group.
 
@@ -168,9 +169,9 @@ kable(diagnostics, col.names = c("Arm", "Participants", "Effective size"), digit
 
 ## The landmark, co-primary
 
-Reverse causation is the largest threat to this estimate, since frail people are often both less active and close to death. The landmark analysis is therefore co-primary. Participants who died or were censored before 24 months are excluded, follow-up re-anchors at the landmark, and the risk difference is estimated over the following 60 months.
+The largest threat to this estimate is reverse causation, since frail individuals tend to be both less active and closer to death. The landmark analysis is therefore co-primary. Participants who died or were censored before 24 months are excluded, follow-up re-anchors at the landmark, and the risk difference is estimated over the following 60 months.
 
-The landmark estimate is `r landmk$estimate`, with an interval from `r landmk$ci_low` to `r landmk$ci_high`, against the primary `r primary$estimate`. That is `r round(100 * (1 - landmk$estimate / primary$estimate))` percent attenuation, well inside the landmark interval, and the data give little support to reading the primary figure as inflated by early deaths. The landmark window covers later months, when baseline risk is higher, and the two risk differences are not strictly comparable. An effect that survives the landmark is much harder to attribute to frailty at baseline, and on these numbers most of it survives.
+The landmark estimate is `r landmk$estimate`, with an interval from `r landmk$ci_low` to `r landmk$ci_high`, against the primary `r primary$estimate`. That is `r round(100 * (1 - landmk$estimate / primary$estimate))` percent attenuation, well inside the landmark interval, and the data give little support to reading the primary figure as inflated by early deaths. The landmark window covers later months, when baseline risk is higher, and the two risk differences are not strictly comparable. An effect that persists beyond the landmark is much harder to attribute to frailty at baseline, and these estimates show that most of the primary effect persists.
 
 ## Falsification and sensitivity
 
@@ -182,7 +183,7 @@ kable(transmute(effects, analysis, months, estimate = round(estimate, 4),
       col.names = c("Analysis", "Months", "Risk difference", "Lower", "Upper"))
 ```
 
-The positive control runs current against never smokers through the same machinery with its own derived adjustment set, which excludes prior disease because those conditions are downstream of smoking. It keeps participants with an unknown activity level, since activity is not part of that contrast. It recovers a five-year risk difference of `r smk5$estimate` that grows to `r smk10$estimate` at ten years, which shows the pipeline detecting a known harm and its accumulation. The activity contrast reads `r act10$estimate` at ten years.
+The positive control runs current against never smokers through the same machinery with its own adjustment set from the diagram, which excludes prior disease because those conditions are downstream of smoking. It keeps participants with an unknown activity level, since activity is not part of that contrast. It recovers a five-year risk difference of `r smk5$estimate` that grows to `r smk10$estimate` at ten years, which shows the pipeline detecting a known harm and its accumulation. The activity contrast reads `r act10$estimate` at ten years.
 
 The negative control turns the machinery on accidental death, where little effect of activity is expected. The category includes falls, which activity may prevent, and the control is approximate for that reason. The public-use mortality file releases the accident code for the 2007 through 2014 cycles only, which limits this analysis to `r negative$n` participants from those cycles. Other causes of death enter an Aalen-Johansen estimate as competing events, and decedents with missing cause codes count as competing deaths. Across `r negative$deaths` accidental deaths within five years, the risk difference is `r negative$estimate`, with an interval from `r negative$ci_low` to `r negative$ci_high`. The same balancing procedure that finds a signal on total mortality finds a null where a null is expected. With `r negative$deaths` events, a bias smaller than the interval width stays undetectable, which makes this null reassurance and leaves it short of proof.
 
@@ -190,13 +191,31 @@ The mediator pair reruns the estimate on the subset with measured body mass inde
 
 The E-value bounds unmeasured confounding. On the risk-ratio scale the estimate is `r sprintf("%.2f", value_of("risk_ratio"))`, which yields an E-value of `r sprintf("%.1f", value_of("e_value_estimate"))` for the estimate and `r sprintf("%.1f", value_of("e_value_limit"))` for the confidence limit nearest the null. An unmeasured confounder would need at least that strength of association with both activity and mortality, beyond the measured adjustment, to erase the effect. These are bounds, which is why they are reported to one decimal.
 
+## Dose-response
+
+The primary contrast splits activity at the guideline. This analysis divides weekly minutes into four bands, 0, 1 to 149, 150 to 299, and 300 or more, balances all four to the whole cohort on the same adjustment set, and compares the five-year risk in each band with the zero band, which holds `r bands$n_reference[1]` participants. The estimand is therefore the average treatment effect in the full cohort, and these differences are not directly comparable with the primary estimate, which refers to adults who meet the guideline. The intervals come from the same replicate construction. This analysis was added after the primary results.
+
+```{r}
+kable(transmute(bands, band, n, estimate = round(estimate, 4),
+                ci_low = round(ci_low, 4), ci_high = round(ci_high, 4)),
+      col.names = c("Weekly minutes", "Participants", "Risk difference",
+                    "Lower", "Upper"))
+```
+
+```{r}
+#| fig-cap: "Five-year risk difference by band of weekly minutes, against zero minutes, with 95 percent confidence intervals."
+include_graphics(fig_bands)
+```
+
+Every band has a lower five-year risk than the zero band, and adults below the guideline show nearly the same reduction as adults who meet it. The 300 or more band has the largest estimate, but its interval overlaps the other two, which leaves the evidence weak for further gains above the guideline. The inactive arm of the primary contrast therefore combines adults at zero minutes with adults whose risk is already lower, which suggests the primary estimate understates the difference between meeting the guideline and reporting no activity.
+
 ## Conclusion and limitations
 
 The effect is consistent. It refers to one stated population, the pipeline passes both the positive and negative controls, and the mediator pair barely moves it. The landmark is the headline check, and excluding the first 24 months while re-anchoring follow-up leaves the estimate close to the primary one, the strongest single piece of evidence here against reverse causation.
 
 A consistent effect still falls short of a settled causal estimate. The landmark addresses frailty in the first two years and leaves unmeasured confounding open, and the negative control rests on `r negative$deaths` accidental deaths, too few to rule out a sizable relative bias, since accidental death is rare. The E-value is the more useful bound.
 
-Three limitations remain open by design. Family income is handled by complete-case deletion, and a missingness sensitivity analysis remains to be done. The exposure is dichotomized at 150 minutes per week, which discards most of the information in the measurement and sets the comparison against an inactive arm that is mostly a point mass at zero. The causal diagram is an assumption, and most of its implied conditional independencies remain untested against the data. The arrows from education to income and from age to education were added after their rank correlations in the cohort, `r sprintf("%.2f", edu_income)` and `r sprintf("%.2f", edu_age)`, contradicted an earlier diagram, and both adjustment sets are unchanged. Balancing matches covariate means only, and a nonlinear effect of age could leave residual confounding. The data are observational, and the E-value quantifies the concern about unmeasured confounding while leaving it in place.
+Three limitations remain open by design. Family income is handled by complete-case deletion, and a missingness sensitivity analysis remains to be done. The primary exposure is dichotomized at 150 minutes per week, which sets the comparison against an inactive arm in which most participants report zero minutes. The dose-response analysis examines finer bands, but its estimand differs from the primary one. The causal diagram is an assumption, and most of its implied conditional independencies remain untested against the data. The arrows from education to income and from age to education were added after their rank correlations in the cohort, `r sprintf("%.2f", edu_income)` and `r sprintf("%.2f", edu_age)`, contradicted an earlier diagram, and both adjustment sets are unchanged. Because entropy balancing matches only the averages of the covariates, a nonlinear relationship between age and mortality could leave some residual confounding. The data are observational, and the E-value quantifies the concern about unmeasured confounding while leaving it in place.
 
 ## References
 

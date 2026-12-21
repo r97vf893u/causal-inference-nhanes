@@ -53,6 +53,18 @@ test_that("the pipeline statistics run through the survey replicates", {
   expect_equal(neg$deaths, sum(acc$event == "target" & acc$time <= 60))
 })
 
+test_that("band_table reports each band against zero with its counts", {
+  f    <- balanced_fixture()
+  reps <- replicate_design(f$frame, 20, seed = 9)
+  dat  <- arm(f$frame, activity_band(active_min), f$adj)
+  out  <- band_table(dat, reps, f$adj, 60)
+  expect_equal(out$band, c("1-149", "150-299", "300+"))
+  expect_equal(out$n, as.integer(table(dat$treat)[-1]))
+  expect_equal(out$n_reference, rep(sum(dat$treat == "0"), 3))
+  expect_equal(out$replicates, rep(20L, 3))
+  expect_gt(file.size(band_figure(out, file.path(withr::local_tempdir(), "d.png"))), 0)
+})
+
 test_that("evalue_table exponentiates the log ratio interval", {
   est <- tibble::tibble(statistic = "log_rr", estimate = log(0.8),
                         se = 0.1, ci_low = log(0.7), ci_high = log(0.9),

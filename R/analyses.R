@@ -30,6 +30,35 @@ aj_stat <- function(adjusters, months) {
   }
 }
 
+# Each band against zero minutes, with every band balanced to the whole cohort.
+band_stat <- function(adjusters, months) {
+  function(dat, sampling) {
+    risk <- band_risk(dat, balanced_weights(dat, adjusters, sampling, "ATE"),
+                      months)
+    stats::setNames(risk[-1] - risk[1], levels(dat$treat)[-1])
+  }
+}
+
+band_table <- function(dat, reps, adjusters, months) {
+  counts <- table(dat$treat)
+  replicate_estimate(dat, reps, band_stat(adjusters, months)) |>
+    dplyr::transmute(band = statistic, months = months,
+                     n = as.integer(counts[band]),
+                     n_reference = as.integer(counts[1]),
+                     estimate, se, ci_low, ci_high, replicates)
+}
+
+band_figure <- function(tbl, path) {
+  plot <- ggplot2::ggplot(tbl, ggplot2::aes(band, estimate)) +
+    ggplot2::geom_hline(yintercept = 0, color = "grey50") +
+    ggplot2::geom_pointrange(ggplot2::aes(ymin = ci_low, ymax = ci_high),
+                             color = arm_colors[2]) +
+    ggplot2::labs(x = "Weekly moderate-equivalent leisure minutes",
+                  y = "Five-year risk difference against zero minutes") +
+    ggplot2::theme_minimal(base_size = 13)
+  figure_file(plot, path, width = 6, height = 4)
+}
+
 rd_rows <- function(est, labels, n) {
   rows <- dplyr::filter(est, startsWith(statistic, "rd_"))
   stopifnot(length(labels) %in% c(1, nrow(rows)))
