@@ -2,7 +2,7 @@
 
 # Does Meeting the Aerobic Activity Guideline Lower Mortality
 
-The project answers this question in two acts. The first act measures how well baseline characteristics predict death within five years. The second act estimates the causal effect of the activity itself, which requires separating that effect from the many ways active and inactive adults already differ at baseline.
+The project answers this question in two acts. The first act measures how well baseline characteristics predict death within five years. The second act estimates the causal effect of the activity itself, which requires separating that effect from the many ways active and inactive adults already differ when they enter the study.
 
 The data are six cycles of the National Health and Nutrition Examination Survey (NHANES) from 2007 through 2018, linked to mortality records through 2019. The cohort is adults age 40 and older who were eligible for mortality follow-up, attended the examination, and reported a known activity level. Activity is leisure-time aerobic minutes per week in moderate equivalents, with vigorous minutes counted twice, and 150 minutes marks the guideline threshold.
 
@@ -10,7 +10,9 @@ The data are six cycles of the National Health and Nutrition Examination Survey 
 
 ## Result
 
-The estimated effect of meeting the guideline is a 2.6 percentage point reduction in five-year mortality risk among those who meet it. The population average treatment effect on the treated is $-0.0257$, with a 95% confidence interval from $-0.0330$ to $-0.0184$. The co-primary landmark, which excludes participants who died or were censored before 24 months and re-anchors follow-up there, gives a similar $-0.0241$ (95% confidence interval $-0.0369$ to $-0.0114$). The agreement between the two argues against an effect driven by frail adults who are both inactive and near death. The E-value is $3.1$ for the estimate and $2.4$ for the confidence limit nearest the null, the minimum risk-ratio association an unmeasured confounder would need with both activity and mortality, beyond the measured adjustment, to explain the estimate away.
+The estimated effect of meeting the guideline is a 2.6 percentage point reduction in five-year mortality risk among those who meet it. The population average treatment effect on the treated is $-0.0257$, with a 95% confidence interval from $-0.0330$ to $-0.0184$. The co-primary landmark, which excludes participants who died or were censored before 24 months and re-anchors follow-up there, gives a similar $-0.0241$ (95% confidence interval $-0.0369$ to $-0.0114$). The agreement between the two argues against an effect driven by frail adults who are both inactive and near death, although the landmark window covers later months and the two estimates are not strictly comparable. The E-value is $3.1$ for the estimate and $2.4$ for the confidence limit nearest the null, the minimum risk-ratio association an unmeasured confounder would need with both activity and mortality, beyond the measured adjustment, to explain the estimate away.
+
+A dose-response analysis compares four bands of weekly minutes with zero minutes, with all bands balanced to the whole cohort. Every band has a lower five-year risk, from $-0.0368$ for 1 to 149 minutes to $-0.0505$ for 300 minutes or more, and adults below the guideline show nearly the same reduction as adults who meet it. The inactive arm of the primary contrast therefore includes adults whose risk is already lower, which suggests the primary estimate understates the difference between meeting the guideline and reporting no activity.
 
 The first act reaches a time-dependent area under the curve of $0.840$ at five years on the held-out test partition, against $0.786$ for an age-only survival model scored the same way. Everything besides age adds about five points of discrimination. Validation performance peaks at a minimum node size of 405 within a grid from 5 to 3645, which favors shallow trees, and age outweighs all other predictors combined in permutation importance. Mortality in this cohort depends largely on age and changes gradually with it. Predicting the outcome well and estimating the effect of changing it are separate problems, and this is what the separation looks like.
 
@@ -24,7 +26,7 @@ The estimand is defined in [`protocol.md`](protocol.md). It is the population av
 
 Every interval passes through one replicate construction. The cohort builds twice, once in R and once in DuckDB from the SQL files, and the pipeline stops if four cohort counts diverge between the two.
 
-Three items remain open. Missing family income is handled by complete-case deletion, the primary exposure is dichotomized at 150 minutes per week, and most of the conditional independencies implied by the causal diagram remain untested against the data. An earlier diagram treated age, education, and income as unrelated. In the cohort, education has a rank correlation of $0.48$ with income and $-0.10$ with age. The diagram now links them, which leaves both adjustment sets unchanged.
+Three items remain open. Missing family income is handled by complete-case deletion, the primary exposure is dichotomized at 150 minutes per week, with finer bands examined only in the dose-response analysis, and most of the conditional independencies implied by the causal diagram remain untested against the data. An earlier diagram treated age, education, and income as unrelated. In the cohort, education has a rank correlation of $0.48$ with income and $-0.10$ with age. The diagram now links them, which leaves both adjustment sets unchanged.
 
 ## Reproducing
 
