@@ -30,18 +30,23 @@ aj_stat <- function(adjusters, months) {
   }
 }
 
-# Each band against zero minutes, with every band balanced to the whole cohort.
+# Each band against zero minutes, then the top band against each lower active
+# band, with every band balanced to the whole cohort.
 band_stat <- function(adjusters, months) {
   function(dat, sampling) {
     risk <- band_risk(dat, balanced_weights(dat, adjusters, sampling, "ATE"),
                       months)
-    stats::setNames(risk[-1] - risk[1], levels(dat$treat)[-1])
+    band <- levels(dat$treat)
+    top  <- length(band)
+    low  <- seq_len(top)[-c(1, top)]
+    stats::setNames(c(risk[-1] - risk[1], risk[top] - risk[low]),
+                    c(band[-1], paste(band[top], "vs", band[low])))
   }
 }
 
-band_table <- function(dat, reps, adjusters, months) {
+band_table <- function(est, dat, months) {
   counts <- table(dat$treat)
-  replicate_estimate(dat, reps, band_stat(adjusters, months)) |>
+  dplyr::filter(est, statistic %in% names(counts)) |>
     dplyr::transmute(band = statistic, months = months,
                      n = as.integer(counts[band]),
                      n_reference = as.integer(counts[1]),
@@ -54,7 +59,7 @@ band_figure <- function(tbl, path) {
     ggplot2::geom_pointrange(ggplot2::aes(ymin = ci_low, ymax = ci_high),
                              color = arm_colors[2]) +
     ggplot2::labs(x = "Weekly moderate-equivalent leisure minutes",
-                  y = "Five-year risk difference against zero minutes") +
+                  y = "Five-year risk difference\nagainst zero minutes") +
     ggplot2::theme_minimal(base_size = 13)
   figure_file(plot, path, width = 6, height = 4)
 }
