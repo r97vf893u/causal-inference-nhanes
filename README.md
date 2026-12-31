@@ -69,3 +69,7 @@ SQL/              the DuckDB mirror of the cohort build
 tests/testthat/   fixtures, estimator, and pipeline tests
 report.qmd        report source, rendered by the pipeline
 ```
+
+## License
+
+The code is released under the [MIT License](LICENSE). The survey files and the linked mortality records are works of the United States government in the public domain, published by the Centers for Disease Control and Prevention, and the pipeline downloads them on the first run instead of redistributing them here. NHANES asks that published work cite the survey cycles it uses, which `protocol.md` names.
